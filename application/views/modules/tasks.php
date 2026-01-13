@@ -1,30 +1,126 @@
 <?php
 $pageTitle = 'AI Tasks';
 $currentPage = 'tasks';
-$tasks = [
-    ['code' => 'TEXT_GENERAL', 'desc' => 'Generación y completions generales', 'sla' => '95% < 2s', 'status' => 'Activo'],
-    ['code' => 'QA_RAG', 'desc' => 'Q&A con retrieval y grounding', 'sla' => '98% < 3s', 'status' => 'Activo'],
-    ['code' => 'IMAGE_GENERATION', 'desc' => 'Imágenes prompt-to-image', 'sla' => '90% < 6s', 'status' => 'En revisión'],
-    ['code' => 'AUDIO_TTS', 'desc' => 'Texto a voz neural', 'sla' => '92% < 4s', 'status' => 'Suspendido'],
-];
-$pageScripts = <<<HTML
+$pageScripts = (function () {
+    ob_start();
+?>
 <script>
 $(function() {
-    $('[data-target="#taskModal"]').on('click', function() {
-        const modal = $('#taskModal');
-        const isEdit = $(this).data('mode') === 'edit';
-        modal.find('.modal-title').text(isEdit ? 'Editar tarea' : 'Crear tarea');
-        modal.find('input, textarea').val('');
-        modal.find('select').val('Activo');
-        if (isEdit) {
-            modal.find('input[name="code"]').val($(this).data('code'));
-            modal.find('textarea[name="desc"]').val($(this).data('desc'));
-            modal.find('select[name="status"]').val($(this).data('status'));
-        }
+    const apiUrl = '<?php echo base_url('api/tasks'); ?>';
+    let table;
+
+    const statusBadge = (status) => status
+        ? '<span class="badge badge-success">Activo</span>'
+        : '<span class="badge badge-secondary">Suspendido</span>';
+
+    function initTable() {
+        table = $('#tasksTable').DataTable({
+            responsive: true,
+            autoWidth: false,
+            pageLength: 8,
+            language: {
+                search: 'Buscar:',
+                lengthMenu: 'Mostrar _MENU_',
+                info: 'Mostrando _START_ a _END_ de _TOTAL_',
+                paginate: { previous: 'Prev', next: 'Sig' }
+            }
+        });
+    }
+
+    function loadTasks() {
+        fetch(apiUrl)
+            .then(r => r.json())
+            .then(({ data }) => {
+                if (!table) initTable();
+                table.clear();
+                data.forEach(row => {
+                    table.row.add([
+                        `<strong>${row.code}</strong>`,
+                        row.name || '—',
+                        row.sla || '—',
+                        statusBadge(row.status),
+                        `
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button class="btn btn-outline-primary btn-edit" data-id="${row.id}" data-code="${row.code}" data-name="${row.name || ''}" data-sla="${row.sla || ''}" data-status="${row.status ? 'Activo' : 'Suspendido'}"><i class="fas fa-edit"></i></button>
+                            <button class="btn btn-outline-danger btn-delete" data-id="${row.id}"><i class="fas fa-trash"></i></button>
+                        </div>
+                        `
+                    ]);
+                });
+                table.draw();
+            })
+            .catch(() => alert('No se pudo cargar el listado de tareas.'));
+    }
+
+    function resetForm(mode = 'create') {
+        $('#taskForm')[0].reset();
+        $('#taskForm input[name="id"]').val('');
+        $('#taskForm').data('mode', mode);
+        $('#taskModalLabel').text(mode === 'edit' ? 'Editar tarea' : 'Crear tarea');
+    }
+
+    $('#newTaskBtn').on('click', function() {
+        resetForm('create');
     });
+
+    $(document).on('click', '.btn-edit', function() {
+        resetForm('edit');
+        $('#taskForm input[name="id"]').val($(this).data('id'));
+        $('#taskForm input[name="code"]').val($(this).data('code'));
+        $('#taskForm input[name="name"]').val($(this).data('name'));
+        $('#taskForm input[name="sla"]').val($(this).data('sla'));
+        $('#taskForm select[name="status"]').val($(this).data('status'));
+        $('#taskModal').modal('show');
+    });
+
+    $(document).on('click', '.btn-delete', function() {
+        const id = $(this).data('id');
+        if (!confirm('¿Eliminar tarea?')) return;
+        fetch(`${apiUrl}/${id}`, { method: 'DELETE' })
+            .then(r => {
+                if (!r.ok) throw new Error('error');
+                loadTasks();
+            })
+            .catch(() => alert('No se pudo eliminar la tarea.'));
+    });
+
+    $('#taskForm').on('submit', function(e) {
+        e.preventDefault();
+        const mode = $(this).data('mode') || 'create';
+        const id = $('#taskForm input[name="id"]').val();
+        const payload = {
+            code: $('#taskForm input[name="code"]').val(),
+            name: $('#taskForm input[name="name"]').val(),
+            sla: $('#taskForm input[name="sla"]').val(),
+            status: $('#taskForm select[name="status"]').val(),
+        };
+
+        const options = {
+            method: mode === 'edit' ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        };
+
+        const url = mode === 'edit' ? `${apiUrl}/${id}` : apiUrl;
+
+        fetch(url, options)
+            .then(async (r) => {
+                if (!r.ok) {
+                    const msg = (await r.json().catch(() => ({}))).messages?.error || 'Error al guardar';
+                    throw new Error(msg);
+                }
+                $('#taskModal').modal('hide');
+                loadTasks();
+            })
+            .catch((err) => alert(err.message));
+    });
+
+    loadTasks();
 });
 </script>
-HTML;
+<?php
+    return ob_get_clean();
+})();
 ?>
 <?php include __DIR__ . '/../partials/header.php'; ?>
 <div class="content-wrapper">
@@ -53,46 +149,22 @@ HTML;
                         <h3 class="card-title mb-0">Listado de tareas</h3>
                         <p class="text-muted mb-0">Cada tarea se rutea a modelos y proveedores.</p>
                     </div>
-                    <button class="btn btn-primary" data-toggle="modal" data-target="#taskModal" data-mode="create">
+                    <button id="newTaskBtn" class="btn btn-primary" data-toggle="modal" data-target="#taskModal" data-mode="create">
                         <i class="fas fa-plus mr-1"></i> Nueva tarea
                     </button>
                 </div>
                 <div class="card-body">
-                    <table class="table table-hover table-bordered datatable">
+                    <table id="tasksTable" class="table table-hover table-bordered">
                         <thead>
                             <tr>
                                 <th>Código</th>
-                                <th>Descripción</th>
+                                <th>Nombre/Descripción</th>
                                 <th>SLA objetivo</th>
                                 <th>Estado</th>
                                 <th>Acciones</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            <?php foreach ($tasks as $task): ?>
-                            <tr>
-                                <td><strong><?php echo $task['code']; ?></strong></td>
-                                <td><?php echo $task['desc']; ?></td>
-                                <td><?php echo $task['sla']; ?></td>
-                                <td>
-                                    <?php if ($task['status'] === 'Activo'): ?>
-                                        <span class="badge badge-success">Activo</span>
-                                    <?php elseif ($task['status'] === 'En revisión'): ?>
-                                        <span class="badge badge-warning">En revisión</span>
-                                    <?php else: ?>
-                                        <span class="badge badge-secondary">Suspendido</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <button class="btn btn-sm btn-outline-primary" data-toggle="modal" data-target="#taskModal"
-                                        data-mode="edit" data-code="<?php echo $task['code']; ?>" data-desc="<?php echo $task['desc']; ?>" data-status="<?php echo $task['status']; ?>">
-                                        <i class="fas fa-edit"></i>
-                                    </button>
-                                    <button class="btn btn-sm btn-outline-secondary"><i class="fas fa-eye"></i></button>
-                                </td>
-                            </tr>
-                            <?php endforeach; ?>
-                        </tbody>
+                        <tbody></tbody>
                     </table>
                 </div>
             </div>
@@ -104,13 +176,14 @@ HTML;
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">Crear tarea</h5>
+                <h5 class="modal-title" id="taskModalLabel">Crear tarea</h5>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                     <span aria-hidden="true">&times;</span>
                 </button>
             </div>
-            <form>
+            <form id="taskForm" data-mode="create">
                 <div class="modal-body">
+                    <input type="hidden" name="id">
                     <div class="form-row">
                         <div class="form-group col-md-6">
                             <label>Código</label>
@@ -120,14 +193,13 @@ HTML;
                             <label>Estado</label>
                             <select name="status" class="form-control">
                                 <option value="Activo">Activo</option>
-                                <option value="En revisión">En revisión</option>
                                 <option value="Suspendido">Suspendido</option>
                             </select>
                         </div>
                     </div>
                     <div class="form-group">
-                        <label>Descripción</label>
-                        <textarea name="desc" class="form-control" rows="3" placeholder="Propósito de la tarea"></textarea>
+                        <label>Nombre / Descripción</label>
+                        <input name="name" class="form-control" placeholder="Propósito de la tarea">
                     </div>
                     <div class="form-group">
                         <label>SLA objetivo</label>

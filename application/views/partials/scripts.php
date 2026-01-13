@@ -31,11 +31,6 @@ $(function() {
         theme: 'bootstrap4'
     });
 
-    $('.modal').on('show.bs.modal', function() {
-        const form = $(this).find('form');
-        if (form.length) {
-            form[0].reset();
-        }
-    });
+    // Removed global modal auto-reset to allow edit forms to pre-fill values.
 });
 </script>

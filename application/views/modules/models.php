@@ -1,32 +1,129 @@
 <?php
 $pageTitle = 'AI Models';
 $currentPage = 'models';
-$models = [
-    ['name' => 'gpt-4o-mini', 'provider' => 'OpenAI', 'type' => 'text', 'cost' => '$0.15', 'status' => 'Activo'],
-    ['name' => 'claude-haiku', 'provider' => 'Bedrock', 'type' => 'text', 'cost' => '$0.11', 'status' => 'Activo'],
-    ['name' => 'stable-diffusion-xl', 'provider' => 'Stability', 'type' => 'image', 'cost' => '$0.90', 'status' => 'En revisión'],
-    ['name' => 'polly-neural', 'provider' => 'AWS', 'type' => 'audio', 'cost' => '$0.25', 'status' => 'Suspendido'],
-];
-$pageScripts = <<<HTML
+$pageScripts = (function () {
+    ob_start();
+?>
 <script>
 $(function() {
-    $('[data-target="#modelModal"]').on('click', function() {
-        const modal = $('#modelModal');
-        const isEdit = $(this).data('mode') === 'edit';
-        modal.find('.modal-title').text(isEdit ? 'Editar modelo' : 'Registrar modelo');
-        modal.find('input, select').val('');
-        modal.find('select[name="status"]').val('Activo');
-        if (isEdit) {
-            modal.find('input[name="name"]').val($(this).data('name'));
-            modal.find('input[name="cost"]').val($(this).data('cost'));
-            modal.find('select[name="provider"]').val($(this).data('provider'));
-            modal.find('select[name="type"]').val($(this).data('type'));
-            modal.find('select[name="status"]').val($(this).data('status'));
-        }
+    const apiUrl = '<?php echo base_url('api/models'); ?>';
+    let table;
+
+    const statusBadge = (status) => status
+        ? '<span class="badge badge-success">Activo</span>'
+        : '<span class="badge badge-secondary">Suspendido</span>';
+
+    function initTable() {
+        table = $('#modelsTable').DataTable({
+            responsive: true,
+            autoWidth: false,
+            pageLength: 8,
+            language: {
+                search: 'Buscar:',
+                lengthMenu: 'Mostrar _MENU_',
+                info: 'Mostrando _START_ a _END_ de _TOTAL_',
+                paginate: { previous: 'Prev', next: 'Sig' }
+            }
+        });
+    }
+
+    function loadModels() {
+        fetch(apiUrl)
+            .then(r => r.json())
+            .then(({ data }) => {
+                if (!table) initTable();
+                table.clear();
+                data.forEach(row => {
+                    table.row.add([
+                        row.model_id,
+                        row.provider,
+                        `<span class="badge badge-soft text-uppercase">${row.type}</span>`,
+                        row.cost_per_1k,
+                        statusBadge(row.status),
+                        `
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button class="btn btn-outline-primary btn-edit" data-id="${row.id}" data-model_id="${row.model_id}" data-provider="${row.provider}" data-type="${row.type}" data-cost="${row.cost_per_1k}" data-status="${row.status ? 'Activo' : 'Suspendido'}"><i class="fas fa-edit"></i></button>
+                            <button class="btn btn-outline-danger btn-delete" data-id="${row.id}"><i class="fas fa-trash"></i></button>
+                        </div>
+                        `
+                    ]);
+                });
+                table.draw();
+            })
+            .catch(() => alert('No se pudo cargar el listado de modelos.'));
+    }
+
+    function resetForm(mode = 'create') {
+        $('#modelForm')[0].reset();
+        $('#modelForm input[name="id"]').val('');
+        $('#modelForm').data('mode', mode);
+        $('#modelModalLabel').text(mode === 'edit' ? 'Editar modelo' : 'Registrar modelo');
+    }
+
+    $('#newModelBtn').on('click', function() {
+        resetForm('create');
     });
+
+    $(document).on('click', '.btn-edit', function() {
+        resetForm('edit');
+        $('#modelForm input[name="id"]').val($(this).data('id'));
+        $('#modelForm input[name="model_id"]').val($(this).data('model_id'));
+        $('#modelForm select[name="provider"]').val($(this).data('provider'));
+        $('#modelForm select[name="type"]').val($(this).data('type'));
+        $('#modelForm input[name="cost_per_1k"]').val($(this).data('cost'));
+        $('#modelForm select[name="status"]').val($(this).data('status'));
+        $('#modelModal').modal('show');
+    });
+
+    $(document).on('click', '.btn-delete', function() {
+        const id = $(this).data('id');
+        if (!confirm('¿Eliminar modelo?')) return;
+        fetch(`${apiUrl}/${id}`, { method: 'DELETE' })
+            .then(r => {
+                if (!r.ok) throw new Error('error');
+                loadModels();
+            })
+            .catch(() => alert('No se pudo eliminar el modelo.'));
+    });
+
+    $('#modelForm').on('submit', function(e) {
+        e.preventDefault();
+        const mode = $(this).data('mode') || 'create';
+        const id = $('#modelForm input[name="id"]').val();
+        const payload = {
+            model_id: $('#modelForm input[name="model_id"]').val(),
+            provider: $('#modelForm select[name="provider"]').val(),
+            type: $('#modelForm select[name="type"]').val(),
+            cost_per_1k: $('#modelForm input[name="cost_per_1k"]').val(),
+            status: $('#modelForm select[name="status"]').val(),
+        };
+
+        const options = {
+            method: mode === 'edit' ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        };
+
+        const url = mode === 'edit' ? `${apiUrl}/${id}` : apiUrl;
+
+        fetch(url, options)
+            .then(async (r) => {
+                if (!r.ok) {
+                    const msg = (await r.json().catch(() => ({}))).messages?.error || 'Error al guardar';
+                    throw new Error(msg);
+                }
+                $('#modelModal').modal('hide');
+                loadModels();
+            })
+            .catch((err) => alert(err.message));
+    });
+
+    loadModels();
 });
 </script>
-HTML;
+<?php
+    return ob_get_clean();
+})();
 ?>
 <?php include __DIR__ . '/../partials/header.php'; ?>
 <div class="content-wrapper">
@@ -55,12 +152,12 @@ HTML;
                         <h3 class="card-title mb-0">Modelos registrados</h3>
                         <p class="text-muted mb-0">Control de proveedor, tipo y costo por 1K tokens.</p>
                     </div>
-                    <button class="btn btn-primary" data-toggle="modal" data-target="#modelModal" data-mode="create">
+                    <button id="newModelBtn" class="btn btn-primary" data-toggle="modal" data-target="#modelModal" data-mode="create">
                         <i class="fas fa-plus mr-1"></i> Registrar modelo
                     </button>
                 </div>
                 <div class="card-body">
-                    <table class="table table-striped table-bordered datatable">
+                    <table id="modelsTable" class="table table-striped table-bordered">
                         <thead>
                             <tr>
                                 <th>Nombre</th>
@@ -71,33 +168,7 @@ HTML;
                                 <th>Acciones</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            <?php foreach ($models as $model): ?>
-                            <tr>
-                                <td><?php echo $model['name']; ?></td>
-                                <td><?php echo $model['provider']; ?></td>
-                                <td><span class="badge badge-soft text-uppercase"><?php echo $model['type']; ?></span></td>
-                                <td><?php echo $model['cost']; ?></td>
-                                <td>
-                                    <?php if ($model['status'] === 'Activo'): ?>
-                                        <span class="badge badge-success">Activo</span>
-                                    <?php elseif ($model['status'] === 'En revisión'): ?>
-                                        <span class="badge badge-warning">En revisión</span>
-                                    <?php else: ?>
-                                        <span class="badge badge-secondary">Suspendido</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <button class="btn btn-sm btn-outline-primary" data-toggle="modal" data-target="#modelModal"
-                                        data-mode="edit" data-name="<?php echo $model['name']; ?>" data-provider="<?php echo $model['provider']; ?>"
-                                        data-type="<?php echo $model['type']; ?>" data-cost="<?php echo $model['cost']; ?>" data-status="<?php echo $model['status']; ?>">
-                                        <i class="fas fa-edit"></i>
-                                    </button>
-                                    <button class="btn btn-sm btn-outline-secondary"><i class="fas fa-eye"></i></button>
-                                </td>
-                            </tr>
-                            <?php endforeach; ?>
-                        </tbody>
+                        <tbody></tbody>
                     </table>
                 </div>
             </div>
@@ -109,17 +180,18 @@ HTML;
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">Registrar modelo</h5>
+                <h5 class="modal-title" id="modelModalLabel">Registrar modelo</h5>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                     <span aria-hidden="true">&times;</span>
                 </button>
             </div>
-            <form>
+            <form id="modelForm" data-mode="create">
                 <div class="modal-body">
+                    <input type="hidden" name="id">
                     <div class="form-row">
                         <div class="form-group col-md-6">
                             <label>Nombre del modelo</label>
-                            <input type="text" name="name" class="form-control" placeholder="gpt-4o-mini">
+                            <input type="text" name="model_id" class="form-control" placeholder="gpt-4o-mini">
                         </div>
                         <div class="form-group col-md-6">
                             <label>Proveedor</label>
@@ -144,13 +216,12 @@ HTML;
                         </div>
                         <div class="form-group col-md-4">
                             <label>Costo por 1K tokens</label>
-                            <input type="text" name="cost" class="form-control" placeholder="$0.15">
+                            <input type="number" step="0.0001" name="cost_per_1k" class="form-control" placeholder="0.1500">
                         </div>
                         <div class="form-group col-md-4">
                             <label>Estado</label>
                             <select name="status" class="form-control">
                                 <option value="Activo">Activo</option>
-                                <option value="En revisión">En revisión</option>
                                 <option value="Suspendido">Suspendido</option>
                             </select>
                         </div>

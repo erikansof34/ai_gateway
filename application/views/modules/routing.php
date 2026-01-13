@@ -1,88 +1,58 @@
 <?php
 $pageTitle = 'Routing';
 $currentPage = 'routing';
-$mappings = [
-    [
-        'task' => 'TEXT_GENERAL',
-        'status' => 'Activo',
-        'rules' => ['latency' => 'p95 < 2s', 'cost' => '$0.18 / 1K'],
-        'models' => [
-            ['name' => 'gpt-4o-mini', 'priority' => 1, 'status' => 'Activo'],
-            ['name' => 'claude-haiku', 'priority' => 2, 'status' => 'Activo'],
-        ],
-    ],
-    [
-        'task' => 'QA_RAG',
-        'status' => 'Activo',
-        'rules' => ['latency' => 'p95 < 3s', 'cost' => '$0.22 / 1K'],
-        'models' => [
-            ['name' => 'claude-haiku', 'priority' => 1, 'status' => 'Activo'],
-            ['name' => 'gpt-4o-mini', 'priority' => 2, 'status' => 'Activo'],
-            ['name' => 'vertex-gemini-pro', 'priority' => 3, 'status' => 'En revisión'],
-        ],
-    ],
-    [
-        'task' => 'IMAGE_GENERATION',
-        'status' => 'En revisión',
-        'rules' => ['latency' => 'p95 < 6s', 'cost' => '$1.10 / imagen'],
-        'models' => [
-            ['name' => 'stable-diffusion-xl', 'priority' => 1, 'status' => 'En revisión'],
-        ],
-    ],
-    [
-        'task' => 'AUDIO_TTS',
-        'status' => 'Activo',
-        'rules' => ['latency' => 'p95 < 4s', 'cost' => '$0.30 / 1K'],
-        'models' => [
-            ['name' => 'polly-neural', 'priority' => 1, 'status' => 'Activo'],
-        ],
-    ],
-];
 ob_start();
 ?>
 <script>
 $(function() {
-    const seedMappings = <?php echo json_encode($mappings); ?>;
-    let routingData = JSON.parse(JSON.stringify(seedMappings));
+    const apiRouting = '<?php echo base_url('api/routing'); ?>';
+    const apiTasks = '<?php echo base_url('api/tasks'); ?>';
+    const apiModels = '<?php echo base_url('api/models'); ?>';
+
     let routingTable;
+    let tasksList = [];
+    let modelsList = [];
 
-    const statusBadge = (status) => {
-        if (status === 'Activo') return '<span class="badge badge-success">Activo</span>';
-        if (status === 'En revisión') return '<span class="badge badge-warning">En revisión</span>';
-        return '<span class="badge badge-secondary">Inactivo</span>';
-    };
+    const statusBadge = (status) => status
+        ? '<span class="badge badge-success">Activo</span>'
+        : '<span class="badge badge-secondary">Inactivo</span>';
 
-    function renderRoutingTable() {
-        const $tbody = $('#routingTableBody');
+    function initSelects() {
+        $('#modelsSelect').select2({ width: '100%', placeholder: 'Selecciona modelos' });
+        $('#taskSelect').select2({ width: '100%' });
+    }
+
+    function renderTable(data) {
         if (routingTable) {
             routingTable.destroy();
         }
+        const $tbody = $('#routingTableBody');
         $tbody.empty();
 
-        routingData.forEach((row) => {
-            const modelsHtml = row.models
+        data.forEach(row => {
+            const modelsHtml = (row.stack || [])
                 .sort((a, b) => a.priority - b.priority)
                 .map(m => `
                     <span class="badge badge-light border mr-1 mb-1 d-inline-flex align-items-center">
-                        <span class="badge badge-info mr-1">${m.priority}</span>${m.name}
-                        <small class="text-muted ml-1">${m.status}</small>
+                        <span class="badge badge-info mr-1">${m.priority}</span>${m.model}
+                        <small class="text-muted ml-1">${m.active ? 'Activo' : 'Inactivo'}</small>
                     </span>
                 `)
                 .join('');
 
-            const rulesText = row.rules ? `${row.rules.latency || ''} · ${row.rules.cost || ''}` : '—';
-
             $tbody.append(`
                 <tr>
                     <td>
-                        <div class="font-weight-bold">${row.task}</div>
-                        <small class="text-muted">Reglas: ${rulesText}</small>
+                        <div class="font-weight-bold">${row.code}</div>
+                        <small class="text-muted">${row.name || ''}</small>
                     </td>
                     <td>${modelsHtml}</td>
                     <td>${statusBadge(row.status)}</td>
                     <td>
-                        <button class="btn btn-sm btn-outline-primary" disabled title="Demo: acción backend pendiente"><i class="fas fa-edit"></i></button>
-                        <button class="btn btn-sm btn-outline-danger" disabled title="Demo: acción backend pendiente"><i class="fas fa-trash"></i></button>
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button class="btn btn-outline-primary btn-edit" data-task_id="${row.task_id}"><i class="fas fa-edit"></i></button>
+                            <button class="btn btn-outline-danger btn-delete" data-task_id="${row.task_id}"><i class="fas fa-trash"></i></button>
+                        </div>
                     </td>
                 </tr>
             `);
@@ -101,46 +71,97 @@ $(function() {
         });
     }
 
-    $('#modelsSelect').select2({ width: '100%', placeholder: 'Selecciona modelos' });
-    $('#taskSelect').select2({ width: '100%' });
+    function loadAll() {
+        Promise.all([
+            fetch(apiTasks).then(r => r.json()),
+            fetch(apiModels).then(r => r.json()),
+            fetch(apiRouting).then(r => r.json())
+        ]).then(([tasksRes, modelsRes, routingRes]) => {
+            tasksList = tasksRes.data || [];
+            modelsList = modelsRes.data || [];
 
-    $('#routingModal').on('show.bs.modal', function() {
+            // Rellenar selects
+            const $taskSelect = $('#taskSelect');
+            $taskSelect.empty();
+            tasksList.forEach(t => {
+                $taskSelect.append(new Option(`${t.code} - ${t.name || ''}`, t.id));
+            });
+
+            const $modelsSelect = $('#modelsSelect');
+            $modelsSelect.empty();
+            modelsList.forEach(m => {
+                $modelsSelect.append(new Option(`${m.model_id} (${m.provider})`, m.id));
+            });
+
+            renderTable(routingRes.data || []);
+        }).catch(() => alert('No se pudo cargar el ruteo.'));
+    }
+
+    function resetForm(mode = 'create') {
         $('#routingForm')[0].reset();
         $('#modelsSelect').val(null).trigger('change');
-        $('#taskSelect').val('TEXT_GENERAL').trigger('change');
+        $('#taskSelect').val(null).trigger('change');
+        $('#routingForm').data('mode', mode);
+        $('#routingModalLabel').text(mode === 'edit' ? 'Editar ruteo' : 'Nuevo ruteo');
+    }
+
+    $('#newRoutingBtn').on('click', function() {
+        resetForm('create');
+    });
+
+    $(document).on('click', '.btn-edit', function() {
+        resetForm('edit');
+        const taskId = $(this).data('task_id');
+        const routing = $('#routingTableBody tr').toArray();
+        const current = (window._routingData || []).find(r => r.task_id === taskId);
+        $('#taskSelect').val(taskId).trigger('change');
+        if (current && current.stack) {
+            const modelIds = current.stack.sort((a,b)=>a.priority-b.priority).map(m => m.model_id);
+            $('#modelsSelect').val(modelIds).trigger('change');
+        }
+        $('#routingModal').modal('show');
+    });
+
+    $(document).on('click', '.btn-delete', function() {
+        const taskId = $(this).data('task_id');
+        if (!confirm('¿Eliminar ruteo de esta tarea?')) return;
+        fetch(`${apiRouting}/${taskId}`, { method: 'DELETE' })
+            .then(r => {
+                if (!r.ok) throw new Error('error');
+                loadAll();
+            })
+            .catch(() => alert('No se pudo eliminar el ruteo.'));
     });
 
     $('#routingForm').on('submit', function(e) {
         e.preventDefault();
-        const task = $('#taskSelect').val();
+        const taskId = $('#taskSelect').val();
         const models = $('#modelsSelect').val() || [];
-        const status = $('#statusSelect').val();
-        const latency = $('#latencyInput').val() || 'p95 < 3s';
-        const cost = $('#costInput').val() || 'costo no definido';
-
-        if (!task || !models.length) {
-            alert('Selecciona una tarea y al menos un modelo.');
+        if (!taskId || models.length === 0) {
+            alert('Selecciona tarea y al menos un modelo.');
             return;
         }
+        const payload = {
+            task_id: parseInt(taskId, 10),
+            model_ids: models.map(id => parseInt(id, 10)),
+        };
 
-        const mappedModels = models.map((name, idx) => ({
-            name,
-            priority: idx + 1,
-            status: 'Activo'
-        }));
-
-        routingData.push({
-            task,
-            status,
-            rules: { latency, cost },
-            models: mappedModels
-        });
-
-        $('#routingModal').modal('hide');
-        renderRoutingTable();
+        fetch(apiRouting, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        }).then(async (r) => {
+            if (!r.ok) {
+                const msg = (await r.json().catch(() => ({}))).messages?.error || 'Error al guardar';
+                throw new Error(msg);
+            }
+            $('#routingModal').modal('hide');
+            loadAll();
+        }).catch(err => alert(err.message));
     });
 
-    renderRoutingTable();
+    initSelects();
+    loadAll();
 });
 </script>
 <?php
@@ -173,7 +194,7 @@ $pageScripts = ob_get_clean();
                         <h3 class="card-title mb-0">Tabla de ruteo</h3>
                         <p class="text-muted mb-0">Prioridades descendentes para balance y failover.</p>
                     </div>
-                    <button class="btn btn-primary" data-toggle="modal" data-target="#routingModal">
+                    <button id="newRoutingBtn" class="btn btn-primary" data-toggle="modal" data-target="#routingModal">
                         <i class="fas fa-random mr-1"></i> Nueva ruta
                     </button>
                 </div>
@@ -199,7 +220,7 @@ $pageScripts = ob_get_clean();
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">Configurar ruta</h5>
+                <h5 class="modal-title" id="routingModalLabel">Configurar ruta</h5>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                     <span aria-hidden="true">&times;</span>
                 </button>
@@ -209,22 +230,11 @@ $pageScripts = ob_get_clean();
                     <div class="form-row">
                         <div class="form-group col-md-4">
                             <label>Tarea</label>
-                            <select id="taskSelect" class="form-control select2" style="width:100%">
-                                <option>TEXT_GENERAL</option>
-                                <option>QA_RAG</option>
-                                <option>IMAGE_GENERATION</option>
-                                <option>AUDIO_TTS</option>
-                            </select>
+                            <select id="taskSelect" class="form-control select2" style="width:100%"></select>
                         </div>
                         <div class="form-group col-md-5">
                             <label>Modelos</label>
-                            <select id="modelsSelect" class="form-control select2" multiple>
-                                <option>gpt-4o-mini</option>
-                                <option>claude-haiku</option>
-                                <option>stable-diffusion-xl</option>
-                                <option>polly-neural</option>
-                                <option>vertex-gemini-pro</option>
-                            </select>
+                            <select id="modelsSelect" class="form-control select2" multiple></select>
                             <small class="text-muted">Se priorizan de izquierda a derecha.</small>
                         </div>
                         <div class="form-group col-md-3">
