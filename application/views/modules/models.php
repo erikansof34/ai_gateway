@@ -28,7 +28,7 @@ $(function() {
 </script>
 HTML;
 ?>
-<?php include(APPPATH . 'views/partials/header.php'); ?>
+<?php include __DIR__ . '/../partials/header.php'; ?>
 <div class="content-wrapper">
     <div class="content-header">
         <div class="container-fluid">
@@ -165,4 +165,4 @@ HTML;
     </div>
 </div>
 
-<?php include(APPPATH . 'views/partials/footer.php'); ?>
+<?php include __DIR__ . '/../partials/footer.php'; ?>

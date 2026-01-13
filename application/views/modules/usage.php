@@ -8,7 +8,7 @@ $logs = [
     ['domain' => 'retailhub.com', 'task' => 'IMAGE_GENERATION', 'model' => 'stable-diffusion-xl', 'tokens' => '15,000', 'date' => '2026-01-08 09:41', 'cost' => '$1.80'],
 ];
 ?>
-<?php include(APPPATH . 'views/partials/header.php'); ?>
+<?php include __DIR__ . '/../partials/header.php'; ?>
 <div class="content-wrapper">
     <div class="content-header">
         <div class="container-fluid">
@@ -71,4 +71,4 @@ $logs = [
     </section>
 </div>
 
-<?php include(APPPATH . 'views/partials/footer.php'); ?>
+<?php include __DIR__ . '/../partials/footer.php'; ?>

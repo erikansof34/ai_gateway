@@ -6,7 +6,7 @@
     </footer>
     <aside class="control-sidebar control-sidebar-dark"></aside>
 </div> <!-- /.wrapper -->
-<?php include(APPPATH . 'views/partials/scripts.php'); ?>
+<?php include __DIR__ . '/scripts.php'; ?>
 <?php if (isset($pageScripts)) { echo $pageScripts; } ?>
 </body>
 </html>

@@ -38,7 +38,8 @@ $mappings = [
         ],
     ],
 ];
-$pageScripts = <<<HTML
+ob_start();
+?>
 <script>
 $(function() {
     const seedMappings = <?php echo json_encode($mappings); ?>;
@@ -142,9 +143,10 @@ $(function() {
     renderRoutingTable();
 });
 </script>
-HTML;
+<?php
+$pageScripts = ob_get_clean();
 ?>
-<?php include(APPPATH . 'views/partials/header.php'); ?>
+<?php include __DIR__ . '/../partials/header.php'; ?>
 <div class="content-wrapper">
     <div class="content-header">
         <div class="container-fluid">
@@ -256,4 +258,4 @@ HTML;
     </div>
 </div>
 
-<?php include(APPPATH . 'views/partials/footer.php'); ?>
+<?php include __DIR__ . '/../partials/footer.php'; ?>
